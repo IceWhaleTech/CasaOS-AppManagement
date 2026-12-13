@@ -567,15 +567,18 @@ func (a *AppStoreManagement) IsUpdateAvailableWith(composeApp *ComposeApp, store
 			return false, nil
 		}
 
-		image, _ := docker.ExtractImageAndTag(mainService.Image)
-
-		imageInfo, _, clientErr := cli.ImageInspectWithRaw(ctx, image)
+		imageInfo, _, clientErr := cli.ImageInspectWithRaw(ctx, mainService.Image)
 		if clientErr != nil {
 			logger.Error("failed to inspect image", zap.Error(clientErr))
 			return false, clientErr
 		}
 
-		match, clientErr := docker.CompareDigest(mainService.Image, imageInfo.RepoDigests)
+		var match bool
+		if len(imageInfo.RepoDigests) == 0 {
+			match, clientErr = docker.CompareImageConfig(ctx, mainService.Image, imageInfo.ID, imageInfo.Os, imageInfo.Architecture, imageInfo.Variant)
+		} else {
+			match, clientErr = docker.CompareDigest(mainService.Image, imageInfo.RepoDigests)
+		}
 		if clientErr != nil {
 			logger.Error("failed to compare digest", zap.Error(clientErr))
 			return false, clientErr
