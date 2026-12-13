@@ -33,26 +33,31 @@ func TestCompareImageConfig(t *testing.T) {
 		{"ambiguous platform", fmt.Sprintf(`{"schemaVersion":2,"manifests":[{"digest":%q,"platform":{"os":"linux","architecture":"amd64"}},{"digest":%q,"platform":{"os":"linux","architecture":"amd64"}}]}`, digest, older), manifest, current, "amd64", 200, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet {
-					t.Error("unexpected method")
-				}
-				if strings.HasSuffix(r.URL.Path, "/latest") {
-					w.WriteHeader(tc.code)
-					fmt.Fprint(w, tc.top)
-					return
-				}
-				if strings.HasSuffix(r.URL.Path, "/"+digest) {
-					fmt.Fprint(w, tc.child)
-					return
-				}
-				http.NotFound(w, r)
-			}))
+			srv := manifestTestServer(t, tc.top, tc.child, digest, tc.code)
 			defer srv.Close()
-			match, err := compareImageConfig(context.Background(), srv.Client(), srv.URL+"/v2/test/manifests/latest", "", tc.id, "linux", tc.arch, "")
+			match, err := compareImageConfig(context.Background(), srv.Client(), srv.URL+"/v2/test/manifests/latest", "", ImageIdentity{ID: tc.id, OS: "linux", Architecture: tc.arch})
 			if match != tc.match || (err != nil) != tc.wantErr {
 				t.Fatalf("match=%v err=%v", match, err)
 			}
 		})
 	}
+}
+
+func manifestTestServer(t *testing.T, top, child, digest string, code int) *httptest.Server {
+	t.Helper()
+	return httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			t.Error("unexpected method")
+		}
+		if strings.HasSuffix(r.URL.Path, "/latest") {
+			w.WriteHeader(code)
+			fmt.Fprint(w, top)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/"+digest) {
+			fmt.Fprint(w, child)
+			return
+		}
+		http.NotFound(w, r)
+	}))
 }
