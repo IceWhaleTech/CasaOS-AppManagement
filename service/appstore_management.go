@@ -575,7 +575,10 @@ func (a *AppStoreManagement) IsUpdateAvailableWith(composeApp *ComposeApp, store
 
 		var match bool
 		if len(imageInfo.RepoDigests) == 0 {
-			match, clientErr = docker.CompareImageConfig(ctx, mainService.Image, imageInfo.ID, imageInfo.Os, imageInfo.Architecture, imageInfo.Variant)
+			match, clientErr = docker.CompareImageConfig(ctx, mainService.Image, docker.ImageIdentity{
+				ID: imageInfo.ID, OS: imageInfo.Os,
+				Architecture: imageInfo.Architecture, Variant: imageInfo.Variant,
+			})
 		} else {
 			match, clientErr = docker.CompareDigest(mainService.Image, imageInfo.RepoDigests)
 		}
