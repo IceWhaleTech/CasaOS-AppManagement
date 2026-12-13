@@ -66,7 +66,7 @@ func (a *AppStoreManagement) OnAppStoreUnregister(fn func(string) error) {
 	a.onAppStoreUnregister = append(a.onAppStoreUnregister, fn)
 }
 
-func (a *AppStoreManagement) ChangeGlobal(key string, value string) error {
+func (a *AppStoreManagement) ChangeGlobal(key, value string) error {
 	config.Global[key] = value
 
 	go func() {
@@ -543,7 +543,7 @@ var NoUpdateBlacklist = []string{
 	"johnguan/stable-diffusion-webui:latest",
 }
 
-func (a *AppStoreManagement) IsUpdateAvailableWith(composeApp *ComposeApp, storeComposeApp *ComposeApp) (bool, error) {
+func (a *AppStoreManagement) IsUpdateAvailableWith(composeApp, storeComposeApp *ComposeApp) (bool, error) {
 	currentTag, err := composeApp.MainTag()
 	if err != nil {
 		logger.Error("failed to get current tag", zap.Error(err))
@@ -567,15 +567,21 @@ func (a *AppStoreManagement) IsUpdateAvailableWith(composeApp *ComposeApp, store
 			return false, nil
 		}
 
-		image, _ := docker.ExtractImageAndTag(mainService.Image)
-
-		imageInfo, _, clientErr := cli.ImageInspectWithRaw(ctx, image)
+		imageInfo, _, clientErr := cli.ImageInspectWithRaw(ctx, mainService.Image)
 		if clientErr != nil {
 			logger.Error("failed to inspect image", zap.Error(clientErr))
 			return false, clientErr
 		}
 
-		match, clientErr := docker.CompareDigest(mainService.Image, imageInfo.RepoDigests)
+		var match bool
+		if len(imageInfo.RepoDigests) == 0 {
+			match, clientErr = docker.CompareImageConfig(ctx, mainService.Image, docker.ImageIdentity{
+				ID: imageInfo.ID, OS: imageInfo.Os,
+				Architecture: imageInfo.Architecture, Variant: imageInfo.Variant,
+			})
+		} else {
+			match, clientErr = docker.CompareDigest(mainService.Image, imageInfo.RepoDigests)
+		}
 		if clientErr != nil {
 			logger.Error("failed to compare digest", zap.Error(clientErr))
 			return false, clientErr
