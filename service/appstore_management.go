@@ -66,7 +66,7 @@ func (a *AppStoreManagement) OnAppStoreUnregister(fn func(string) error) {
 	a.onAppStoreUnregister = append(a.onAppStoreUnregister, fn)
 }
 
-func (a *AppStoreManagement) ChangeGlobal(key string, value string) error {
+func (a *AppStoreManagement) ChangeGlobal(key, value string) error {
 	config.Global[key] = value
 
 	go func() {
@@ -543,7 +543,7 @@ var NoUpdateBlacklist = []string{
 	"johnguan/stable-diffusion-webui:latest",
 }
 
-func (a *AppStoreManagement) IsUpdateAvailableWith(composeApp *ComposeApp, storeComposeApp *ComposeApp) (bool, error) {
+func (a *AppStoreManagement) IsUpdateAvailableWith(composeApp, storeComposeApp *ComposeApp) (bool, error) {
 	currentTag, err := composeApp.MainTag()
 	if err != nil {
 		logger.Error("failed to get current tag", zap.Error(err))
