@@ -15,16 +15,23 @@ import (
 
 const manifestAccept = "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json"
 
-// CompareImageConfig is a fallback for locally imported images with no RepoDigests.
-// A Docker image ID is the digest of the image configuration, not the manifest.
+// ImageIdentity describes a local Docker image and its platform.
+type ImageIdentity struct {
+	ID           string
+	OS           string
+	Architecture string
+	Variant      string
+}
+
+// CompareImageConfig compares the configuration digest when RepoDigests is absent.
 // The result is meaningful only when err is nil.
-func CompareImageConfig(ctx context.Context, image, id, os, arch, variant string) (bool, error) {
+func CompareImageConfig(ctx context.Context, image string, local ImageIdentity) (bool, error) {
 	token, address, err := tokenAndURL(image)
 	if err != nil {
 		return false, err
 	}
 	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return compareImageConfig(ctx, client, address, token, id, os, arch, variant)
+	return compareImageConfig(ctx, client, address, token, local)
 }
 
 type updateManifest struct {
@@ -51,8 +58,8 @@ func validConfigDigest(s string) bool {
 	return err == nil && s == strings.ToLower(s)
 }
 
-func compareImageConfig(ctx context.Context, client *http.Client, address, token, id, os, arch, variant string) (bool, error) {
-	if !validConfigDigest(id) || os == "" || arch == "" {
+func compareImageConfig(ctx context.Context, client *http.Client, address, token string, local ImageIdentity) (bool, error) {
+	if !validConfigDigest(local.ID) || local.OS == "" || local.Architecture == "" {
 		return false, fmt.Errorf("missing or invalid local image identity")
 	}
 	u, err := url.Parse(address)
@@ -64,22 +71,7 @@ func compareImageConfig(ctx context.Context, client *http.Client, address, token
 		return false, err
 	}
 	if len(m.Manifests) > 0 {
-		var candidates []string
-		for _, d := range m.Manifests {
-			if d.Platform != nil && d.Platform.OS == os && d.Platform.Architecture == arch && d.Platform.Variant == variant {
-				candidates = append(candidates, d.Digest)
-			}
-		}
-		if len(candidates) != 1 || !validConfigDigest(candidates[0]) {
-			return false, fmt.Errorf("no unambiguous platform manifest for %s/%s/%s", os, arch, variant)
-		}
-		pos := strings.LastIndex(u.Path, "/manifests/")
-		if pos < 0 {
-			return false, fmt.Errorf("invalid manifest path")
-		}
-		u.Path = u.Path[:pos] + "/manifests/" + candidates[0]
-		u.RawPath = ""
-		m, err = fetchUpdateManifest(ctx, client, u, token, candidates[0])
+		m, err = fetchPlatformManifest(ctx, client, u, token, m, local)
 		if err != nil {
 			return false, err
 		}
@@ -87,7 +79,36 @@ func compareImageConfig(ctx context.Context, client *http.Client, address, token
 	if len(m.Manifests) != 0 || !validConfigDigest(m.Config.Digest) {
 		return false, fmt.Errorf("missing or invalid remote config digest")
 	}
-	return id == m.Config.Digest, nil
+	return local.ID == m.Config.Digest, nil
+}
+
+func platformDigest(m updateManifest, local ImageIdentity) (string, error) {
+	var candidates []string
+	for _, d := range m.Manifests {
+		p := d.Platform
+		if p != nil && p.OS == local.OS && p.Architecture == local.Architecture && p.Variant == local.Variant {
+			candidates = append(candidates, d.Digest)
+		}
+	}
+	if len(candidates) != 1 || !validConfigDigest(candidates[0]) {
+		return "", fmt.Errorf("no unambiguous platform manifest for %s/%s/%s", local.OS, local.Architecture, local.Variant)
+	}
+	return candidates[0], nil
+}
+
+func fetchPlatformManifest(ctx context.Context, client *http.Client, u *url.URL, token string, m updateManifest, local ImageIdentity) (updateManifest, error) {
+	digest, err := platformDigest(m, local)
+	if err != nil {
+		return updateManifest{}, err
+	}
+	pos := strings.LastIndex(u.Path, "/manifests/")
+	if pos < 0 {
+		return updateManifest{}, fmt.Errorf("invalid manifest path")
+	}
+	child := *u
+	child.Path = u.Path[:pos] + "/manifests/" + digest
+	child.RawPath = ""
+	return fetchUpdateManifest(ctx, client, &child, token, digest)
 }
 
 func fetchUpdateManifest(ctx context.Context, client *http.Client, u *url.URL, token, expected string) (updateManifest, error) {
