@@ -16,6 +16,7 @@
 .vscode/
 dist/
 target/
+codegen/
 __debug_bin
 CasaOS-AppManagement 
 
@@ -25,8 +26,3 @@ package-lock.json
 
 .idea
 build/sysroot/usr/bin/appfile2compose
-/codegen/*
-!/codegen/app_management_api.go
-!/codegen/message_bus/
-/codegen/message_bus/*
-!/codegen/message_bus/api.go
